@@ -94,10 +94,20 @@ var VIZ_TUNE_SPECS={
     ["crt","Effet CRT",0,100,5]
   ]
 };
+var VIZ_TUNE_DEFAULTS={
+  2:{speed:115,kick:250,snare:215,high:170,warp:135,idle:25,flash:240,glow:180,line:85,crt:100},
+  3:{speed:100,kick:100,high:100,trails:100,density:100,idle:100,glow:100,line:100,crt:100}
+};
+function defaultVizTuneValue(mode,key){
+  var values=VIZ_TUNE_DEFAULTS[mode];
+  return values&&typeof values[key]==="number"?values[key]:100;
+}
 function defaultVizTuning(){
   var saved={2:{},3:{}};
   [2,3].forEach(function(mode){
-    VIZ_TUNE_SPECS[mode].forEach(function(spec){saved[mode][spec[0]]=100;});
+    VIZ_TUNE_SPECS[mode].forEach(function(spec){
+      saved[mode][spec[0]]=defaultVizTuneValue(mode,spec[0]);
+    });
   });
   return saved;
 }
@@ -634,7 +644,7 @@ function mount(host,media,options){
   tuneReset.onclick=function(){
     if(mode<2)return;
     VIZ_TUNE_SPECS[mode].forEach(function(spec){
-      tuneValues[mode][spec[0]]=100;
+      tuneValues[mode][spec[0]]=defaultVizTuneValue(mode,spec[0]);
     });
     saveVizTuning(tuneValues);
     applyTuneCRT();

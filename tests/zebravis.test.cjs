@@ -7,7 +7,7 @@ const source=fs.readFileSync(require('node:path').join(__dirname,'../visualizer.
 function harness(){
  const box={window:{matchMedia:false},Uint8Array,Float32Array,Math,Number};
  vm.createContext(box);
- vm.runInContext(source.replace('window.ZebraVisualizer={',`globalThis.vizTest={sampleBands,makeMotion,readMotion,drawSpectrum,drawScope,drawTunnel,drawKaleido,drawHyperdrive,makeStars,backdrop,
+ vm.runInContext(source.replace('window.ZebraVisualizer={',`globalThis.vizTest={sampleBands,makeMotion,readMotion,drawSpectrum,drawScope,drawTunnel,drawHyperdrive,makeStars,backdrop,defaultVizTuning,
  setSamples:function(freq,time){spectrum=freq;wave=time;}};window.ZebraVisualizer={`),box);
  return box.vizTest;
 }
@@ -63,7 +63,8 @@ function domHarness(){
   getBoundingClientRect(){return {width:360,height:250};}
   requestFullscreen(){doc.fullscreenElement=this;return Promise.resolve();}
  }
- const storage=new Map(),doc={hidden:false,createElement:tag=>new Element(tag),fullscreenElement:null,exitFullscreen(){this.fullscreenElement=null;return Promise.resolve();}};
+ const storage=new Map(),doc={hidden:false,createElement:tag=>new Element(tag),fullscreenElement:null,
+  addEventListener(){},removeEventListener(){},exitFullscreen(){this.fullscreenElement=null;return Promise.resolve();}};
  const box={window:{matchMedia:false},document:doc,performance:{now:()=>now},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
   requestAnimationFrame:fn=>{callbacks.set(++sequence,fn);return sequence;},cancelAnimationFrame:id=>callbacks.delete(id),Uint8Array,Float32Array,Math,Number};
  vm.createContext(box);vm.runInContext(source,box);
@@ -89,7 +90,7 @@ test('audio stays linked automatically without audio-link or auto-mode controls'
  const h=domHarness(),controls=h.find('zviz-controls');
  assert.equal(h.find('zviz-connect'),null);
  assert.equal(h.find('zviz-auto'),null);
- assert.equal(controls.children.length,4);
+ assert.equal(controls.children.length,5);
  assert.equal(h.find('zviz-led').className,'zviz-led');
 });
 test('scope zoom covers 0.5× to 8×, resets to original 1×, and hides for other effects',()=>{
@@ -106,4 +107,21 @@ test('fullscreen includes transport, and reopening does not leak playback listen
  h.find('zviz-fullscreen').onclick();assert.equal(h.doc.fullscreenElement,null);
  h.box.window.ZebraVisualizer.mount(h.host,h.media,h.options);
  for(const event of ['play','pause','ended','emptied'])assert.equal(h.listeners.get(event).size,1);
+});
+test('neon tunnel starts from the approved defaults and reset restores them',()=>{
+ const expected={speed:115,kick:250,snare:215,high:170,warp:135,idle:25,flash:240,glow:180,line:85,crt:100};
+ const v=harness();
+ assert.deepEqual(JSON.parse(JSON.stringify(v.defaultVizTuning()[2])),expected);
+ const h=domHarness(),controls=h.find('zviz-controls');
+ controls.children[2].onclick();controls.children[2].onclick();
+ controls.children[3].onclick();
+ function values(){
+  return Object.fromEntries(h.find('zviz-tune-list').children.map(row=>{
+   const input=row.children[1];return [input.attrs['data-viz-control'],Number(input.value)];
+  }));
+ }
+ assert.deepEqual(values(),expected);
+ for(const row of h.find('zviz-tune-list').children)row.children[1].value='0';
+ h.find('zviz-tune-reset').onclick();
+ assert.deepEqual(values(),expected);
 });
