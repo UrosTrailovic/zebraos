@@ -30,7 +30,7 @@ var visualizerPromise=null;
 // Network reserve and bounded session cache. Never modify the audio or visuals.
 var streamWait=null,streamDelay=null,streamPoll=null,streamIntent=false,slowStream=false;
 var streamCache=new Map(),streamCacheBytes=0,streamPrefetch=null,cacheFailed=new Set();
-var networkTest="normal",networkTestEpoch=0;
+var networkTest="normal",networkTestEpoch=0,playAttempt=0;
 function testAudioURL(path){
  if(networkTest==="normal")return urlFor(path);
  return "/__zebra_audio_test__?profile="+encodeURIComponent(networkTest)+"&path="+encodeURIComponent(path)+"&run="+networkTestEpoch;
@@ -95,7 +95,7 @@ function clearStreamWait(){
  streamDelay=null;streamPoll=null;streamWait=null;drawStreamWait();
 }
 function abortPrefetch(){if(streamPrefetch){streamPrefetch.controller.abort();streamPrefetch=null;}}
-function cancelStream(){streamIntent=false;clearStreamWait();abortPrefetch();}
+function cancelStream(){++playAttempt;streamIntent=false;clearStreamWait();abortPrefetch();}
 function rememberStream(path,blob){
  if(!blob.size||blob.size>STREAM_CACHE_MAX)return;
  if(streamCache.has(path)){streamCacheBytes-=streamCache.get(path).size;streamCache.delete(path);}
@@ -142,6 +142,12 @@ function finishStreamWait(){
 function checkStreamWait(){
  var wait=streamWait;if(!wait)return;
  if(!streamIntent||!remoteStream()||audio.error||audio.ended){clearStreamWait();return;}
+ if(networkTest==="normal"){
+  // Native media keeps downloading and resumes itself. Never pause to fill a fixed reserve.
+  if(!audio.paused&&!audio.seeking&&audio.readyState>=3&&audio.currentTime>wait.position+.02){finishStreamWait();return;}
+  if(Date.now()-wait.started>=45000){cancelStream();audio.pause();status("Chargement trop long : appuie sur ▶ pour réessayer.");renderProgress();return;}
+  return;
+ }
  if(wait.phase==="resume"){
   var advanced=!audio.paused&&!audio.seeking&&audio.readyState>=3&&audio.currentTime>=wait.resumeAt+.12;
   if(advanced&&(!wait.visible||Date.now()-wait.shownAt>=STREAM_MIN_VISIBLE)){finishStreamWait();return;}
@@ -173,7 +179,9 @@ function beginStreamWait(showNow){
  if(streamWait||!streamIntent||!remoteStream())return;
  abortPrefetch();clearStreamWait();
  var wait={phase:"buffer",visible:false,shownAt:0,started:Date.now(),lastGrowth:Date.now(),best:0};
- streamWait=wait;audio.pause();
+ wait.position=audio.currentTime||0;
+ streamWait=wait;
+ if(networkTest!=="normal")audio.pause();
  if(showNow)exposeStreamWait(wait);
  else streamDelay=setTimeout(function(){streamDelay=null;exposeStreamWait(wait);},STREAM_DELAY);
  streamPoll=setInterval(checkStreamWait,150);
@@ -189,7 +197,8 @@ function scheduleStreamWait(){
   streamDelay=null;
   if(media!==audio||!streamIntent||!remoteStream()||audio.paused||audio.ended||audio.error)return;
   if(!audio.seeking&&audio.readyState>=3&&audio.currentTime>position+.12)return;
-  slowStream=true;beginStreamWait(true);
+  if(networkTest!=="normal")slowStream=true;
+  beginStreamWait(true);
  },STREAM_DELAY);
 }
 
@@ -800,7 +809,7 @@ function togglePlayback(){
  if(streamWait){cancelStream();audio.pause();renderProgress();return;}
  if(audio.paused){
   var t=getTrack();
-  if(t){if(audio.src)play();else pick(t.id,true);}
+  if(t){if(audio.src&&!audio.error)play();else pick(t.id,true);}
   else{var p=getList();if(p.tracks.length)pick(p.tracks[0].id,true);}
  }else{cancelStream();audio.pause();}
 }
@@ -815,22 +824,26 @@ function nativeAudioFallback(position){
  audio=new Audio();audio.preload="auto";audio.volume=volume;
  if(loadedBlob)audio.removeAttribute("crossorigin");else audio.crossOrigin="anonymous";
  prepareNativeAudio(audio);bindAudioEvents(audio);audio.src=src;syncPlaybackSettings();audio.load();
+ var fallbackMedia=audio,fallbackAttempt=playAttempt,fallbackToken=loadingId;
  var start=function(){
+  if(audio!==fallbackMedia||playAttempt!==fallbackAttempt||loadingId!==fallbackToken||!streamIntent){try{previous.removeAttribute("src");previous.load();previous.remove();}catch(e){}return;}
   audio.muted=false;audio.defaultMuted=false;audio.volume=volume;
   try{audio.currentTime=Math.max(0,position||0);}catch(e){}
   if(wasBuffering&&remoteStream()){beginStreamWait(wasVisible);try{previous.removeAttribute("src");previous.load();previous.remove();}catch(e){}return;}
   var p=audio.play();if(p&&p.then)p.then(function(){
    // Ne retirer l'ancien média qu'une fois la nouvelle sortie réellement lancée.
    try{previous.removeAttribute("src");previous.load();previous.remove();}catch(e){}
-   status("");
-  }).catch(function(){status("Lecture bloquée : appuie sur ▶ pour démarrer le son.");});
+   if(audio===fallbackMedia&&playAttempt===fallbackAttempt&&loadingId===fallbackToken&&streamIntent)status("");
+  }).catch(function(){if(audio===fallbackMedia&&playAttempt===fallbackAttempt&&loadingId===fallbackToken&&streamIntent){cancelStream();status("Lecture bloquée : appuie sur ▶ pour démarrer le son.");renderProgress();}});
  };
  if(audio.readyState>=1)start();else audio.addEventListener("loadedmetadata",start,{once:true});
  status("Mode audio mobile direct · effets temps réel désactivés pour cette session.");
 }
 function play(){
- if(streamWait)return;
+ if(streamWait)clearStreamWait();
+ var attempt=++playAttempt,sourceToken=loadingId;
  streamIntent=true;
+ status("");
  syncPlaybackSettings();
  prepareNativeAudio(audio);audio.muted=false;audio.defaultMuted=false;audio.volume=volume;
  // Lecture HTML native tant que le son est neutre : meilleure continuité
@@ -840,27 +853,29 @@ function play(){
  // confirmation de l'état running.
  var graphReady=!nativeFallback?resumeGraph():null;
  var before=audio.currentTime||0,playingMedia=audio,res=audio.play();
- if(remoteStream()&&networkSlow()&&bufferAhead(audio)+.15<bufferTarget())beginStreamWait(false);
+ if(remoteStream()&&networkTest!=="normal"&&networkSlow()&&bufferAhead(audio)+.15<bufferTarget())beginStreamWait(false);
  else if(audio.readyState<3)scheduleStreamWait();
  if(res&&res.then)res.then(function(){
   // Réappliquer après play() : certains moteurs mobiles restaurent l'état du
   // média au moment de l'activation de la session audio.
+  if(attempt!==playAttempt||sourceToken!==loadingId||playingMedia!==audio||!streamIntent)return;
   audio.muted=false;audio.defaultMuted=false;audio.volume=volume;status("");
  }).catch(function(err){
-  if(playingMedia!==audio||!streamIntent||streamWait||err&&err.name==="AbortError")return;
-  cancelStream();status("Lecture bloquée : appuie sur ▶ pour démarrer le son.");
+  if(attempt!==playAttempt||sourceToken!==loadingId||playingMedia!==audio||!streamIntent)return;
+  if(networkTest!=="normal"&&streamWait&&err&&err.name==="AbortError")return;
+  cancelStream();status("Lecture bloquée : appuie sur ▶ pour démarrer le son.");renderProgress();
  });
  // Samsung/Chrome peut conserver indéfiniment une promesse play() en attente
  // après le remplacement d'une URL blob. Un seul rechargement local suffit,
  // sans toucher aux morceaux réseau qui peuvent simplement charger lentement.
  if(loadedBlob)setTimeout(function(){
-  if(playingMedia!==audio||!streamIntent||!loadedBlob||audio.error||audio.currentTime>before+.01||audio.readyState>=3)return;
+  if(attempt!==playAttempt||sourceToken!==loadingId||playingMedia!==audio||!streamIntent||!loadedBlob||audio.error||audio.currentTime>before+.01||audio.readyState>=3)return;
   audio.pause();audio.load();syncPlaybackSettings();
-  var retry=audio.play();if(retry&&retry.catch)retry.catch(function(){status("Lecture bloquée : appuie sur ▶ pour démarrer le son.");});
+  var retry=audio.play();if(retry&&retry.catch)retry.catch(function(){if(attempt===playAttempt&&sourceToken===loadingId&&playingMedia===audio&&streamIntent){cancelStream();status("Lecture bloquée : appuie sur ▶ pour démarrer le son.");renderProgress();}});
  },1400);
  if(graphReady){
-  graphReady.then(function(ok){if(!ok&&analyser&&!audio.paused&&!streamWait)nativeAudioFallback(audio.currentTime);});
-  setTimeout(function(){if(analyser&&ctx&&ctx.state!=="running"&&!audio.paused&&!streamWait)nativeAudioFallback(audio.currentTime);},500);
+  graphReady.then(function(ok){if(attempt===playAttempt&&sourceToken===loadingId&&playingMedia===audio&&streamIntent&&!ok&&analyser&&!audio.paused&&!streamWait)nativeAudioFallback(audio.currentTime);});
+  setTimeout(function(){if(attempt===playAttempt&&sourceToken===loadingId&&playingMedia===audio&&streamIntent&&analyser&&ctx&&ctx.state!=="running"&&!audio.paused&&!streamWait)nativeAudioFallback(audio.currentTime);},500);
  }
 }
 async function pick(id,autoplay){
@@ -868,7 +883,7 @@ async function pick(id,autoplay){
  var pl=getList(),item=pl.tracks.find(function(t){return t.id===id;});
  if(!item)return;
  if(shuffle&&autoplay)shuffleSeen.add(id);
- if(currentId===id&&audio.src){if(autoplay)play();else render();return;}
+ if(currentId===id&&audio.src&&!audio.error){if(autoplay)play();else render();return;}
  var token=++loadingId;
  cancelStream();currentId=id;audio.pause();status("Chargement…");render();
  try{
@@ -1002,7 +1017,7 @@ function renderProgress(){
  playControl.textContent=audio.paused&&!streamWait?"▶":"Ⅱ";
  playControl.classList.toggle("amp3-playing",(!audio.paused||!!streamWait)&&!audio.ended);
  var led=view.querySelector("[data-amp-led]");
- if(led){led.textContent=SHOW_STREAM_LOADING&&streamWait?"● TAMPON":audio.paused?"● VEILLE":"● LECTURE";led.classList.toggle("amp3-led-active",!audio.paused||!!streamWait);}
+ if(led){led.textContent=streamIntent&&(streamWait||streamDelay||audio.readyState<3)?"● CHARGEMENT":audio.paused?"● VEILLE":"● LECTURE";led.classList.toggle("amp3-led-active",!audio.paused||!!streamWait);}
  drawStreamWait();
  if(progress)progress.value=audio.duration&&Number.isFinite(audio.duration)?Math.round(1000*audio.currentTime/audio.duration):0;
 }
@@ -1528,7 +1543,7 @@ function open(){
  });
 }
 function stop(){
- ++networkTestEpoch;
+ ++networkTestEpoch;++loadingId;
  if(networkTest!=="normal"){networkTest="normal";resetTestSource();}
  cancelStream();audio.pause();
  if(spectrumCleanup)spectrumCleanup();
