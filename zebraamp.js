@@ -7,6 +7,7 @@
 (function(){
 "use strict";
 var ALBUM="zebra-tape-2",ZEBRALOGY="zebralogy",OPENED="fichiers-ouverts",KEY="zebraamp-v3",DB="zebraamp-v3-audio";
+var WHALES_BONUS="STUDIO/BUREAU/Zebra Tape 2/Son/10_Whales_in_space_Bonus_Track_feat_Umber_Sky.mp3";
 var audio=new Audio();audio.preload="auto";audio.volume=.7;
 var album={id:ALBUM,name:"Zebra Tape 2",readonly:true,tracks:[]};
 var zebralogy={id:ZEBRALOGY,name:"Zebralogy",readonly:true,tracks:[]};
@@ -224,6 +225,7 @@ function label(name){return String(name||"Sans titre").replace(/\.[^.]+$/,"").sl
  * Le nom du fichier fait foi : pas de changement des titres ni du son. */
 function trackArtist(track){
  if(!track||track.kind!=="public")return "LOCAL";
+ if(track.path===WHALES_BONUS)return "Zebra feat. Umber Sky";
  var path=String(track.path||"");
  if(path.indexOf("STUDIO/BUREAU/Zebra Tape 2/")===0){
   var name=path.split("/").pop().replace(/\.[^.]+$/,"").toLowerCase().replace(/[^a-z0-9]/g,"");
@@ -323,7 +325,7 @@ function publicTracksIn(entries,prefix){
   var nameA=a.path.slice(prefix.length),nameB=b.path.slice(prefix.length);
   return nameA.localeCompare(nameB,"fr",{numeric:true,sensitivity:"base"});
  }).map(function(x){
-  return {id:"public:"+x.path,name:label(x.name||x.path.split("/").pop()),kind:"public",path:x.path};
+  return {id:"public:"+x.path,name:x.path===WHALES_BONUS?"Whales in space (Bonus Track)":label(x.name||x.path.split("/").pop()),kind:"public",path:x.path};
  });
 }
 function syncAlbum(entries){
@@ -1073,6 +1075,12 @@ function render(){
  }else{
   list.tracks.forEach(function(t,i){
    var row=el("div","amp3-track"+(currentId===t.id?" active":""));
+   row.tabIndex=0;row.style.cursor="pointer";
+   row.setAttribute("aria-label","Lire "+t.name);
+   row.onclick=function(ev){if(!ev.target.closest("button"))pick(t.id,true);};
+   row.onkeydown=function(ev){
+    if(ev.target===row&&(ev.key==="Enter"||ev.key===" ")){ev.preventDefault();pick(t.id,true);}
+   };
    row.draggable=editable;
    row.ondragstart=function(ev){if(!editable)return;ev.dataTransfer.setData("text/plain",t.id);ev.dataTransfer.effectAllowed="move";};
    row.ondragover=function(ev){if(editable)ev.preventDefault();};
