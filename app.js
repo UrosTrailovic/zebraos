@@ -27,7 +27,7 @@ function sfx(name,clickMultiplier){
     if(!clip){clip=new Audio(data[name]);clip.preload="auto";soundCache[name]=clip;}
     if(!clip.paused){clip=clip.cloneNode(true);}
     else {try{clip.currentTime=0}catch(e){}}
-    clip.volume=(name==="mouseDown"?.58:name==="mouseUp"?.36:name==="error"?.24:.14)*(clickMultiplier===undefined?1:clickMultiplier);
+    clip.volume=(name==="mouseDown"?.29:name==="mouseUp"?.18:name==="error"?.24:.14)*(clickMultiplier===undefined?1:clickMultiplier);
     var promise=clip.play();
     if(promise&&promise.catch)promise.catch(function(){});
   }catch(e){}
@@ -97,7 +97,7 @@ function playMechanicalClick(name,multiplier){
     var source=ctx.createBufferSource();
     source.buffer=mouseSynth[name];
     var gain=ctx.createGain();
-    gain.gain.value=(name==="mouseUp"?.44:.72)*(multiplier===undefined?1:multiplier);
+    gain.gain.value=(name==="mouseUp"?.22:.36)*(multiplier===undefined?1:multiplier);
     source.connect(gain);
     gain.connect(ctx.destination);
     source.start();
@@ -105,7 +105,7 @@ function playMechanicalClick(name,multiplier){
     if(mouseSamples[name]){
       var sample=ctx.createBufferSource(),level=ctx.createGain();
       sample.buffer=mouseSamples[name];
-      level.gain.value=(name==="mouseUp"?.8:1.15)*(multiplier===undefined?1:multiplier);
+      level.gain.value=(name==="mouseUp"?.4:.575)*(multiplier===undefined?1:multiplier);
       sample.connect(level);level.connect(ctx.destination);
       sample.start();
     }
