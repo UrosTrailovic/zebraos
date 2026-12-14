@@ -317,6 +317,10 @@ function dbOp(type,id,value){
 }
 function urlFor(path){return "https://raw.githubusercontent.com/UrosTrailovic/zebraos/main/"+path.split("/").map(encodeURIComponent).join("/");}
 function looksAudio(name){return /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(name||"");}
+// Nettoyer uniquement les titres affichés des albums officiels, sans modifier les chemins audio.
+function officialTrackLabel(name){
+ return label(name).replace(/^\s*\d+(?:\s*[-._]\s*|\s+)/,"").replace(/_+/g," ").replace(/\s+/g," ").trim()||"Sans titre";
+}
 function publicTracksIn(entries,prefix){
  return entries.filter(function(x){
   return x.type==="file"&&typeof x.path==="string"&&x.path.startsWith(prefix)
@@ -325,7 +329,7 @@ function publicTracksIn(entries,prefix){
   var nameA=a.path.slice(prefix.length),nameB=b.path.slice(prefix.length);
   return nameA.localeCompare(nameB,"fr",{numeric:true,sensitivity:"base"});
  }).map(function(x){
-  return {id:"public:"+x.path,name:x.path===WHALES_BONUS?"Whales in space (Bonus Track)":label(x.name||x.path.split("/").pop()),kind:"public",path:x.path};
+  return {id:"public:"+x.path,name:x.path===WHALES_BONUS?"Whales in space (Bonus Track)":officialTrackLabel(x.name||x.path.split("/").pop()),kind:"public",path:x.path};
  });
 }
 function syncAlbum(entries){
